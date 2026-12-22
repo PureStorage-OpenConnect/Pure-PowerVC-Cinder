@@ -67,7 +67,7 @@ class PureFCDriverPowerVC(
     supports the Cinder Fibre Channel Zone Manager.
     """
 
-    VERSION = "3.0.PowerVC"
+    VERSION = "3.1.PowerVC"
 
     def __init__(self, *args, **kwargs):
         execute = kwargs.pop("execute", utils.execute)
