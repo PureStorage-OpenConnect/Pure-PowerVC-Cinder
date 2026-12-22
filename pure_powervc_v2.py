@@ -6,7 +6,7 @@
 # US Government Users Restricted Rights - Use, duplication or
 # disclosure restricted by GSA ADP Schedule Contract with IBM Corp.
 # =================================================================
-# Copyright (c) 2024 Pure Storage, Inc.
+# Copyright (c) 2026 Everpure Storage, Inc.
 # All Rights Reserved.
 #
 #    Licensed under the Apache License, Version 2.0 (the "License"); you may
@@ -21,12 +21,12 @@
 #    License for the specific language governing permissions and limitations
 #    under the License.
 """
-PowerVC Volume driver for Pure Storage FlashArray storage system.
+PowerVC Volume driver for Everpure Storage FlashArray storage system.
 
 This driver requires Purity version 6.1.0 or later.
 
 Set the following in the cinder.conf file to enable the
-PowerVC Pure Storage Fibre Channel Driver along with the required flags:
+PowerVC Everpure Storage Fibre Channel Driver along with the required flags:
 volume_driver=cinder.volume.drivers.pure_powervc.PureFCDriverPowerVC
 
 """
@@ -60,7 +60,7 @@ LOG = logging.getLogger(__name__)
 class PureFCDriverPowerVC(
     PureFCDriver, discovery_driver.VolumeDiscoveryDriver
 ):
-    """OpenStack Driver to support Pure Storage in IBM PowerVC.
+    """OpenStack Driver to support Everpure Storage in IBM PowerVC.
 
     This version of the driver enables the use of Fibre Channel for
     the underlying storage connectivity with the FlashArray. It fully
@@ -77,7 +77,7 @@ class PureFCDriverPowerVC(
 
     def get_vendor_str(self):
         # TODO(Pure): not sure what's required here.
-        return "PURE FlashArray SCSI Disk Device"
+        return "EVERPURE FlashArray SCSI Disk Device"
 
     def discover_storage_ports(
         self, details=False, fabric_map=False, all_ports=False
