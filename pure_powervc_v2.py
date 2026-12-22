@@ -86,19 +86,22 @@ class PureFCDriverPowerVC(
         pinfo = {}
         current_array = self._get_current_array()
         ports = list(current_array.get_ports().items)
-        hardware = list(current_array.list_hardware().items)
+        hardware = list(current_array.get_hardware().items)
         for port in range(0, len(ports)):
+            # Unset fields raise AttributeError on REST 2 models. Only
+            # SCSI FC ports qualify: iSCSI ports have no wwn and NVMe-FC
+            # ports also carry an nqn.
+            port_wwn = getattr(ports[port], "wwn", None)
+            if not port_wwn or getattr(ports[port], "nqn", None):
+                continue
             for count in range(0, len(hardware)):
-                if (
-                    hardware[count].name == ports[port].name
-                    and ports[port].wwn
-                    and not ports[port].nqn
-                ):
+                if hardware[count].name == ports[port].name:
                     port_speed = self.convert_fc_port_speed(
-                        hardware[count].speed
+                        getattr(hardware[count], "speed", 0)
                     )
                     pinfo = {
-                        "wwpn": ports[port].wwn,
+                        # REST 2 reports wwns colon separated
+                        "wwpn": port_wwn.replace(":", ""),
                         "port_name": ports[port].name,
                         PORT_LOCATION: UNKNOWN_VALUE,
                         PORT_STATUS: (
@@ -114,7 +117,7 @@ class PureFCDriverPowerVC(
         return available_ports
 
     def convert_fc_port_speed(self, speed):
-        if speed == 0:
+        if not speed:
             return 0
         else:
             speed_byte = float(speed)
@@ -122,6 +125,8 @@ class PureFCDriverPowerVC(
             speed_gb = float(speed_kb**3)
             if speed_gb <= speed_byte:
                 return "{0:.0f}".format(speed_byte / speed_gb)
+            # Below 1Gb/s: report as unknown, the same as no speed
+            return 0
 
     def get_volume_info(self, vol_refs, filter_set):
         if vol_refs or filter_set:
@@ -131,7 +136,8 @@ class PureFCDriverPowerVC(
             )
         current_array = self._get_current_array()
         # TODO(Pure): Get managed volumes only?
-        pure_volumes = list(current_array.get_volumes().items)
+        # Without the filter, volumes pending eradication are listed too
+        pure_volumes = list(current_array.get_volumes(destroyed=False).items)
         # This is more efficient than querying individual hosts
         pure_hosts = list(current_array.get_hosts().items)
         # [u'5001500150015000', u'5001500150015001',
@@ -190,29 +196,37 @@ class PureFCDriverPowerVC(
             itl_list = []
             connect_info = {}
             for pure_connection in range(0, len(all_connections)):
+                # host is a reference object, not a name
+                host_name = all_connections[pure_connection].host.name
                 pure_host = next(
-                    h
-                    for h in pure_hosts
-                    if h["name"] == all_connections[pure_connection].host
+                    (h for h in pure_hosts if h.name == host_name), None
                 )
+                if pure_host is None:
+                    continue
                 # should be only 1
                 # {u'nqn': [], u'iqn': [], u'wwn': [u'0001000100010001',
                 # u'0002000200020002'], u'name': u'test-h',
                 # u'hgroup': u'test-hg'}
 
+                # REST 2 names the field wwns and may report the wwns
+                # colon separated
+                host_wwns = [
+                    wwn.replace(":", "")
+                    for wwn in getattr(pure_host, "wwns", None) or []
+                ]
                 connect_object = {
-                    "source_wwn": pure_host.wwn,
+                    "source_wwn": host_wwns,
                     "target_lun": all_connections[pure_connection].lun,
-                    "host": all_connections[pure_connection].host,
+                    "host": host_name,
                     "target_wwn": array_ports,
                 }
                 # TODO(Pure): is the key the host?
                 connect_info[connect_object["host"]] = connect_object
                 itl_obj = discovery_driver.ITLObject(
-                    pure_host.wwn,
+                    host_wwns,
                     array_ports,
                     all_connections[pure_connection].lun,
-                    vios_host=all_connections[pure_connection].host.name,
+                    vios_host=host_name,
                 )
                 itl_list.append(itl_obj)
             vol_ret = {
@@ -224,7 +238,9 @@ class PureFCDriverPowerVC(
                 # vol_ret["uuid"]
                 # TODO(Pure): what are the 'error' conditions?
                 "status": "available" if not itl_list else "in use",
-                "size": self._round_bytes_to_gib(pure_volume["size"]),
+                "size": self._round_bytes_to_gib(
+                    pure_volumes[pure_volume].provisioned
+                ),
                 "itl_list": itl_list,
                 "connection_info": connect_info,
                 "pg83NAA": naa_page83,
@@ -332,7 +348,11 @@ class PureFCDriverPowerVC(
         meta = self.db.volume_metadata_get(
             context.get_admin_context(), volume["id"]
         )
-        model_update["metadata"] = meta if meta else dict()
+        metadata = dict(meta) if meta else dict()
+        # Keep the metadata the base driver returns (array_volume_name,
+        # array_name) instead of replacing it with the stored copy
+        metadata.update(model_update.get("metadata") or {})
+        model_update["metadata"] = metadata
         array = self._get_current_array()
         vdisk = list(array.get_volumes(names=[volume["provider_id"]]).items)[0]
         PURE_REGISTERED_OUI = "624A9370"
